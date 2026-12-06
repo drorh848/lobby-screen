@@ -323,6 +323,10 @@ const CONFIG = {
   CHANUKAH_FLICKER: true,              // הבהוב הלהבות בכרטיס החנוכה. false = להבות דולקות בלי תנועה (חוסך עומס בטלוויזיה חלשה)
   NEWS_URL: '/.netlify/functions/news',
   NEWS_RSS: 'https://www.ynet.co.il/Integration/StoryRss1854.xml',
+  // ספריית מוזיקה: תיקיות בתוך music בריפו. הריפו חייב להיות Public
+  GITHUB_REPO:   'drorh848/lobby-screen',
+  GITHUB_BRANCH: 'main',
+  MUSIC_DIR:     'music',
   FIREBASE: {
     apiKey:            'AIzaSyCjps3ba4kHmAuG9H7DxRxm7FCMbzSOvW8',
     authDomain:        'lobby-screen-e6ada.firebaseapp.com',
@@ -752,6 +756,7 @@ const CAL_RULES = [
 const Cal = {
   events: [],      // { key, start, end, name, shabbat }
   holy: [],        // קטעי שבת/חג: { start, end, kind }
+  music: [],       // חלונות מוזיקה מיוחדים (בלי ברכה): { key, start, end }
   loadedAt: 0,
 
   dstr(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); },
@@ -770,7 +775,7 @@ const Cal = {
 
   build(items) {
     items = (items || []).filter(i => i && i.date && i.title);
-    const ev = [], holy = [];
+    const ev = [], holy = [], mus = [];
     const ytOn = {};                 // תאריך → מפתח חג מהתורה
     const timeOn = (re, ds) => {     // זמן (הדלקה / סוף צום) בתאריך מסוים
       const it = items.find(i => re.test(i.title) && i.date.slice(0, 10) === ds && i.date.length > 10);
@@ -818,6 +823,16 @@ const Cal = {
       }
     });
 
+    // מוזיקת פורים: מערב פורים (צאת תענית אסתר / צאת שבת) עד סוף יום שושן פורים
+    items.filter(i => i.category === 'holiday' && /^Purim$/i.test(i.title)).forEach(i => {
+      const ds = i.date.slice(0, 10), prev = Cal.plus(ds, -1);
+      const hv = items.find(x => x.category === 'havdalah' && x.date.slice(0, 10) === prev && x.date.length > 10);
+      const start = timeOn(/^Fast ends/i, prev) || (hv ? new Date(hv.date) : Cal.at(prev, 17, 30));
+      const sh = items.find(x => /^Shushan Purim/i.test(x.title) && x.date.slice(0, 10) >= ds);
+      const endDs = sh ? sh.date.slice(0, 10) : Cal.plus(ds, 1);
+      mus.push({ key: 'purimSeason', start, end: Cal.day(Cal.plus(endDs, 1)) });
+    });
+
     // קטעי שבת/חג: מכל הדלקת נרות עד ההדלקה הבאה / ההבדלה
     const marks = items.filter(i => (i.category === 'candles' || i.category === 'havdalah') && i.date.length > 10)
       .map(i => ({ t: new Date(i.date), c: i.category })).sort((a, b) => a.t - b.t);
@@ -836,6 +851,7 @@ const Cal = {
     }
     Cal.events = ev.sort((a, b) => a.start - b.start);
     Cal.holy = holy;
+    Cal.music = mus;
   },
 
   fromCache(cacheKey) {
@@ -1393,7 +1409,7 @@ const MUSIC_SOURCES = [
 const MSRC = Object.fromEntries(MUSIC_SOURCES.map(s => [s.key, s]));
 const MSRC_STREAMS = MUSIC_SOURCES.filter(s => s.urls.length);
 
-// ימים מיוחדים: שקט / רגיל / תחנה מסוימת
+// ימים מיוחדים: שקט / רגיל / תחנה מסוימת / תיקייה (dir:שם)
 const MUSIC_SPECIAL = [
   { key: 'shoah',        label: 'יום השואה',      events: ['shoah'],                                 def: 'glglz' },
   { key: 'zikaron',      label: 'יום הזיכרון',    events: ['zikaron'],                               def: 'glglz' },
@@ -1401,23 +1417,86 @@ const MUSIC_SPECIAL = [
   { key: 'fasts',        label: 'צומות אחרים',    events: ['gedaliah', 'tevet', 'esther', 'tammuz'], def: 'normal' },
   { key: 'cholhamoed',   label: 'חול המועד',      events: ['cholSukkot', 'cholPesach'],              def: 'normal' },
   { key: 'yerushalayim', label: 'יום ירושלים',    events: ['yerushalayim'],                          def: 'normal' },
-  { key: 'atzmaut',      label: 'יום העצמאות',    events: ['atzmaut'],                               def: 'normal' }
+  { key: 'atzmaut',      label: 'יום העצמאות',    events: ['atzmaut'],                               def: 'normal' },
+  { key: 'chanukah',     label: 'חנוכה',          events: ['chanukah'],                              def: 'dir:chanukah' },
+  { key: 'purim',        label: 'פורים',          events: ['purimSeason'],                           def: 'dir:purim' }
 ];
 const MUSIC_DEFAULTS = {
   enabled: false, source: 'soma_groove', customUrl: '', volume: 60, muted: false,
   hoursFrom: '07:00', hoursTo: '22:00', special: {}, licenseAck: false,
   shabbatAllowed: false, chagAllowed: false, holySource: 'same'
 };
+const isDir = k => typeof k === 'string' && k.indexOf('dir:') === 0;
+const dirName = k => isDir(k) ? k.slice(4) : '';
 function musicCfg(raw) {
   const c = Object.assign({}, MUSIC_DEFAULTS, raw || {});
   c.special = Object.assign({}, (raw || {}).special || {});
-  if (!MSRC[c.source]) c.source = MUSIC_DEFAULTS.source;            // מקור ישן שהוסר
-  if (c.holySource !== 'same' && !MSRC[c.holySource]) c.holySource = 'same';
+  if (!MSRC[c.source] && !isDir(c.source)) c.source = MUSIC_DEFAULTS.source;            // מקור ישן שהוסר
+  if (c.holySource !== 'same' && !MSRC[c.holySource] && !isDir(c.holySource)) c.holySource = 'same';
   return c;
 }
 function sourceUrls(key, cfg) {
   if (key === 'custom') return cfg.customUrl ? [cfg.customUrl] : [];
+  if (isDir(key)) return [];
   return (MSRC[key] || {}).urls || [];
+}
+
+/* ===== ספריית מוזיקה – תיקיות בתוך music בריפו (GitHub) ===== */
+const DIR_LABELS = { classic: 'קלאסי', chanukah: 'חנוכה', purim: 'פורים', pesach: 'פסח', shavuot: 'שבועות', sukkot: 'סוכות',
+  rosh: 'ראש השנה', shabbat: 'שבת', atzmaut: 'יום העצמאות', zikaron: 'זיכרון', israeli: 'ישראלי', jazz: 'ג׳אז', kids: 'ילדים' };
+const Lib = {
+  folders: {}, loadedAt: 0, error: '',
+  names() { return Object.keys(Lib.folders).sort((a, b) => a.localeCompare(b)); },
+  files(k) { return Lib.folders[dirName(k) || k] || []; },
+  has(k) { return Lib.files(k).length > 0; },
+  label(name) { return DIR_LABELS[name] ? DIR_LABELS[name] + ' · ' + name : name; },
+  url(path) { return path.split('/').map(encodeURIComponent).join('/'); },
+  title(file) { return file.replace(/\.[^.]+$/, '').replace(/^\d+\s*[-_. ]\s*/, '').replace(/[_-]+/g, ' ').trim() || file; },
+  parse(tree) {
+    const root = CONFIG.MUSIC_DIR.replace(/\/+$/, '') + '/';
+    const out = {};
+    (tree || []).forEach(x => {
+      if (!x || x.type !== 'blob' || x.path.indexOf(root) !== 0) return;
+      const parts = x.path.slice(root.length).split('/');
+      if (parts.length !== 2 || !/\.(mp3|m4a|aac|ogg|oga|opus|wav)$/i.test(parts[1])) return;
+      (out[parts[0]] = out[parts[0]] || []).push({ name: parts[1], path: x.path });
+    });
+    Object.values(out).forEach(a => a.sort((p, q) => p.name.localeCompare(q.name, 'he', { numeric: true })));
+    return out;
+  },
+  fromCache(cacheKey) {
+    try {
+      const c = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+      if (c && c.folders) { Lib.folders = c.folders; Lib.loadedAt = c.t; return true; }
+    } catch (e) {}
+    return false;
+  },
+  async load(cacheKey) {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 20000);
+    try {
+      const u = `https://api.github.com/repos/${CONFIG.GITHUB_REPO}/git/trees/${CONFIG.GITHUB_BRANCH}?recursive=1`;
+      const r = await fetch(u, { signal: ctl.signal, cache: 'no-store' });
+      if (r.status === 404) throw new Error('notfound');
+      if (r.status === 403 || r.status === 429) throw new Error('rate');
+      if (!r.ok) throw new Error('net');
+      const j = await r.json();
+      Lib.folders = Lib.parse(j.tree);
+      Lib.loadedAt = Date.now();
+      Lib.error = '';
+      try { localStorage.setItem(cacheKey, JSON.stringify({ folders: Lib.folders, t: Lib.loadedAt })); } catch (e) {}
+      return true;
+    } catch (e) {
+      const m = e && e.message;
+      Lib.error = m === 'notfound' || m === 'rate' ? m : 'net';
+      Lib.fromCache(cacheKey);
+      return false;
+    } finally { clearTimeout(t); }
+  }
+};
+async function loadLib() {
+  await Lib.load('lobby_lib');
+  Music.libUpdated();
 }
 
 /* ===== נגינת קישור – כולל m3u8 דרך hls.js ===== */
@@ -1466,6 +1545,7 @@ const Music = {
   queue: [], lastId: null, errCount: 0, retryT: null, statusSig: '', lastCmdAt: null, cmdInit: false,
 
   cfg() { return musicCfg(settings.music); },
+  isTracks() { return this.srcKey === 'playlist' || isDir(this.srcKey); },
 
   init() {
     const a = this.audio = new Audio();
@@ -1507,14 +1587,15 @@ const Music = {
       if (((d === 5 && hr >= 15) || (d === 6 && hr < 20)) && !c.shabbatAllowed) return { play: false, state: 'silent', reason: 'שבת' };
     }
 
-    // ימים מיוחדים
-    if (!h) {
-      const act = Cal.events.filter(e => e.start <= now && now < e.end).map(e => e.key);
+    // ימים מיוחדים (גם בשבת/חג מותרים, כשנבחר "המקור הרגיל")
+    if (!h || c.holySource === 'same') {
+      const act = Cal.events.concat(Cal.music).filter(e => e.start <= now && now < e.end).map(e => e.key);
       for (const sd of MUSIC_SPECIAL) {
         if (!sd.events.some(k => act.includes(k))) continue;
         const v = c.special[sd.key] || sd.def;
         if (v === 'silent') return { play: false, state: 'silent', reason: sd.label };
-        if (v !== 'normal' && MSRC[v]) { src = v; special = sd.label; }
+        const usable = MSRC[v] || (isDir(v) && (!Lib.loadedAt || Lib.has(v)));   // תיקייה שלא קיימת → המקור הרגיל
+        if (v !== 'normal' && usable) { src = v; special = h ? special + ' · ' + sd.label : sd.label; }
         break;
       }
     }
@@ -1551,6 +1632,7 @@ const Music = {
     clearTimeout(this.retryT); this.retryT = null;
     this.srcKey = src;
     if (src === 'playlist') { this.urls = []; return this.nextTrack(); }
+    if (isDir(src)) { this.urls = []; return this.nextDirTrack(true); }
     this.urls = sourceUrls(src, this.cfg());
     this.urlIdx = 0;
     if (!this.urls.length) return this.setState('error', src === 'custom' ? 'לא הוגדר קישור' : 'מקור לא תקין');
@@ -1594,19 +1676,48 @@ const Music = {
     this.load(t.url, t.title || decodeURIComponent(t.url.split('/').pop()));
   },
 
+  // תיקייה: לפי סדר שמות הקבצים, בלופ. resume = להמשיך מהשיר האחרון שנוגן
+  nextDirTrack(resume) {
+    const name = dirName(this.srcKey), files = Lib.files(this.srcKey);
+    if (!files.length) {
+      this.setState('error', !Lib.loadedAt ? 'טוען רשימת שירים…' : 'התיקייה ' + name + ' ריקה או לא קיימת');
+      this.retryT = setTimeout(() => { this.retryT = null; if (this.want && isDir(this.srcKey)) this.nextDirTrack(true); }, 60e3);
+      return;
+    }
+    const pos = store.get('lobby_music_pos', {}) || {};
+    let i = files.findIndex(f => f.name === pos[name]);
+    i = i < 0 ? 0 : (resume ? i : (i + 1) % files.length);
+    pos[name] = files[i].name;
+    store.set('lobby_music_pos', pos);
+    this.load(Lib.url(files[i].path), Lib.title(files[i].name));
+  },
+
+  // רשימת התיקיות התעדכנה
+  libUpdated() {
+    if (isDir(this.srcKey) && this.state !== 'playing' && this.state !== 'blocked') {
+      clearTimeout(this.retryT); this.retryT = null; this.srcKey = '';
+    }
+    this.apply();
+  },
+
   onEnded() {
     if (!this.want) return;
     if (this.srcKey === 'playlist') this.nextTrack();
+    else if (isDir(this.srcKey)) this.nextDirTrack(false);
     else this.retryT = setTimeout(() => { this.retryT = null; this.start(this.srcKey); }, 5000);
   },
   onError() {
     clearTimeout(this.retryT); this.retryT = null;
     this.errCount++;
-    if (this.srcKey === 'playlist') {
-      if (this.errCount >= Math.max(3, this.playlistItems().length)) {
-        this.setState('error', 'קישורי הרשימה לא מתנגנים');
-        this.retryT = setTimeout(() => { this.retryT = null; this.errCount = 0; this.start('playlist'); }, 5 * 60e3);
-      } else this.retryT = setTimeout(() => { this.retryT = null; this.nextTrack(); }, 2000);
+    if (this.isTracks()) {
+      const dir = isDir(this.srcKey);
+      const n = dir ? Lib.files(this.srcKey).length : this.playlistItems().length;
+      if (this.errCount >= Math.max(3, n)) {
+        this.setState('error', dir ? 'קבצי התיקייה לא מתנגנים' : 'קישורי הרשימה לא מתנגנים');
+        this.retryT = setTimeout(() => { this.retryT = null; this.errCount = 0; this.start(this.srcKey); }, 5 * 60e3);
+      } else {
+        this.retryT = setTimeout(() => { this.retryT = null; dir ? this.nextDirTrack(false) : this.nextTrack(); }, 2000);
+      }
       return;
     }
     if (this.urlIdx + 1 < this.urls.length) {           // כתובת גיבוי
@@ -1631,7 +1742,7 @@ const Music = {
     const c = this.cfg();
     let target = (this.want && !a.paused) ? (c.muted ? 0 : Math.max(0, Math.min(100, +c.volume || 0)) / 100) : 0;
     if (this.duck) target *= 0.25;
-    if (this.srcKey === 'playlist' && isFinite(a.duration) && a.duration - a.currentTime < 3) target = 0;
+    if (this.isTracks() && isFinite(a.duration) && a.duration - a.currentTime < 3) target = 0;
     const step = 0.03;
     const v = a.volume;
     a.volume = Math.abs(target - v) <= step ? target : v + Math.sign(target - v) * step;
@@ -1650,7 +1761,11 @@ const Music = {
     this.lastCmdAt = v.at;
     if (v.action === 'pause') { this.paused = true; this.apply(); }
     else if (v.action === 'play') { this.paused = false; this.srcKey = ''; this.apply(); }
-    else if (v.action === 'next') { if (this.srcKey === 'playlist' && this.want) this.nextTrack(); else { this.srcKey = ''; this.apply(); } }
+    else if (v.action === 'next') {
+      if (this.isTracks() && this.want) { clearTimeout(this.retryT); this.retryT = null; isDir(this.srcKey) ? this.nextDirTrack(false) : this.nextTrack(); }
+      else { this.srcKey = ''; this.apply(); }
+    }
+    else if (v.action === 'reloadLib') loadLib();
   },
 
   setState(state, reason) {
@@ -1698,9 +1813,13 @@ function start() {
   Cal.fromCache('lobby_cal');
   loadCal(); setInterval(loadCal, 6 * 3600e3);
 
+  Lib.fromCache('lobby_lib');
+
   nextMessage();
   initFirebase();
   Music.init();
+
+  loadLib(); setInterval(loadLib, 6 * 3600e3);
 
   setInterval(minuteJobs, 60e3);
   setInterval(burnShift, 4 * 60e3);
