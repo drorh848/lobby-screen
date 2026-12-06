@@ -6,7 +6,7 @@
 <title>מסך לובי – בן גוריון 62 א</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Heebo:wght@300;400;500;600;700;800&family=Frank+Ruhl+Libre:wght@900&display=swap" rel="stylesheet">
 <style>
 :root{
   --u:min(1vw, 1.7778vh);   /* 1vw בטלוויזיה 16:9, קטן יותר כשהגובה מוגבל */
@@ -108,6 +108,28 @@ main{display:grid;grid-template-columns:35% 1fr;gap:calc(1.6 * var(--u));min-hei
 @keyframes glowRed{0%,100%{box-shadow:0 0 0 0 rgba(255,68,88,0)}50%{box-shadow:0 0 calc(3.5 * var(--u)) calc(.6 * var(--u)) rgba(255,68,88,.85)}}
 @keyframes pop{50%{transform:scale(1.2)}}
 @keyframes blink{50%{opacity:0}}
+
+/* ===== כרטיס חנוכה ===== */
+.msg.chanukah{flex-direction:row;padding:2vh calc(2 * var(--u));gap:calc(1.5 * var(--u));border-color:rgba(214,174,98,.55);
+  background:radial-gradient(ellipse at 25% 45%,rgba(255,196,90,.13),transparent 55%),linear-gradient(160deg,#101d44,#0a1430)}
+.ch-text{flex:1 1 52%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;min-width:0}
+.ch-art{flex:1 1 48%;height:100%;min-width:0;display:flex;align-items:center;justify-content:center}
+.ch-art svg{height:100%;width:100%;overflow:visible}
+.ch-ord{font-size:calc(1.6 * var(--u));font-weight:700;color:var(--gold2);letter-spacing:.04em;padding:.5vh calc(1.4 * var(--u));
+  border:1px solid rgba(214,174,98,.55);border-radius:calc(2 * var(--u));background:rgba(0,0,0,.25);margin-bottom:1.6vh}
+.ch-title{font-family:'Frank Ruhl Libre',Heebo,serif;font-weight:900;font-size:calc(4.6 * var(--u));line-height:1.1;
+  background:linear-gradient(180deg,#fff1b8 0%,#f3c75a 50%,#b9862a 100%);-webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 .4vh .6vh rgba(0,0,0,.6))}
+.ch-title.long{font-size:calc(3 * var(--u))}
+.ch-rule{height:.25vh;width:70%;margin:1.8vh auto;background:linear-gradient(90deg,transparent,#f3c75a,transparent)}
+.ch-plaque{display:inline-block;padding:1.4vh calc(2.6 * var(--u));font-size:calc(2.1 * var(--u));font-weight:800;color:#1b1206;
+  background:linear-gradient(180deg,#fff0b0,#f0c252 50%,#c9962f);clip-path:polygon(6% 0,94% 0,100% 50%,94% 100%,6% 100%,0 50%);white-space:nowrap}
+.ch-body{margin-top:2vh;font-size:calc(1.9 * var(--u));font-weight:500;line-height:1.4;color:#f6ecd2;white-space:pre-line}
+.ch-flame{transform-box:fill-box;transform-origin:50% 100%;animation:chFlick 1.6s ease-in-out infinite alternate}
+.ch-glow{animation:chGlow 2.2s ease-in-out infinite alternate}
+.msg.chanukah.still .ch-flame,.msg.chanukah.still .ch-glow{animation:none}
+@keyframes chFlick{0%{transform:scale(1,1) skewX(0)}30%{transform:scale(.94,1.06) skewX(2deg)}60%{transform:scale(1.04,.95) skewX(-2deg)}100%{transform:scale(.97,1.04) skewX(1deg)}}
+@keyframes chGlow{from{opacity:.55}to{opacity:.9}}
 
 /* ===== טיקר חדשות ===== */
 footer{display:flex;align-items:stretch;height:7.5vh;margin:0 calc(-2.4 * var(--u));background:rgba(0,0,0,.4);border-top:.25vh solid var(--gold)}
@@ -298,6 +320,7 @@ const CONFIG = {
   SUBTITLE:      'קרית ביאליק · ברוכים הבאים',
   LAT: 32.8275, LON: 35.0858,          // קרית ביאליק
   CANDLE_MINUTES: 30,                  // הדלקת נרות לפני השקיעה
+  CHANUKAH_FLICKER: true,              // הבהוב הלהבות בכרטיס החנוכה. false = להבות דולקות בלי תנועה (חוסך עומס בטלוויזיה חלשה)
   NEWS_URL: '/.netlify/functions/news',
   NEWS_RSS: 'https://www.ynet.co.il/Integration/StoryRss1854.xml',
   FIREBASE: {
@@ -771,8 +794,14 @@ const Cal = {
       } else if (kind === 'day') {
         ev.push({ key, name, start: Cal.day(ds), end: Cal.day(Cal.plus(ds, 1)) });
       } else if (kind === 'chanukah') {
-        const first = /1 Candle/i.test(i.title);
-        ev.push({ key, name, start: first ? Cal.at(ds, 16) : Cal.day(ds), end: Cal.day(Cal.plus(ds, 1)) });
+        const first = /(^|\D)1 Candle/i.test(i.title);
+        // n = כמה נרות מדליקים הערב (9 = יום שמיני, "זאת חנוכה" – אין הדלקה)
+        const mm = i.title.match(/(\d+)\s*Candle/i);
+        const n = mm ? +mm[1] : (/8th Day/i.test(i.title) ? 9 : 0);
+        // מתי מדליקים: ביום שישי – זמן הדלקת נרות שבת, במוצ"ש – צאת השבת, בשאר הימים – שקיעה
+        const hav = items.find(x => x.category === 'havdalah' && x.date.slice(0, 10) === ds && x.date.length > 10);
+        const lightAt = candlesOn(ds) || (hav ? new Date(hav.date) : Cal.sunset(ds));
+        ev.push({ key, name, n, lightAt, start: first ? Cal.at(ds, 16) : Cal.day(ds), end: Cal.day(Cal.plus(ds, 1)) });
       } else if (kind === 'fast') {
         ev.push({ key, name, start: Cal.at(ds, 4), end: timeOn(/^Fast ends/i, ds) || Cal.at(ds, 19) });
       } else if (kind === 'erevTB') {
@@ -888,6 +917,31 @@ const Cal = {
     const e = Cal.events.filter(x => x.start > t && Cal.greet(x.key, overrides).on)
       .sort((a, b) => a.start - b.start || GREET[a.key].prio - GREET[b.key].prio)[0];
     return e ? { key: e.key, start: e.start, g: Cal.greet(e.key, overrides) } : null;
+  },
+
+  // שקיעה בקריית ביאליק (נוסחת NOAA) לתאריך ds
+  sunset(ds) {
+    const rad = Math.PI / 180, d = Cal.day(ds);
+    const N = Math.round((d - new Date(d.getFullYear(), 0, 0)) / 864e5);
+    const lngHour = CONFIG.LON / 15, t = N + ((18 - lngHour) / 24);
+    const M = (0.9856 * t) - 3.289;
+    let L = (M + 1.916 * Math.sin(M * rad) + 0.020 * Math.sin(2 * M * rad) + 282.634 + 360) % 360;
+    let RA = (Math.atan(0.91764 * Math.tan(L * rad)) / rad + 360) % 360;
+    RA = (RA + (Math.floor(L / 90) * 90 - Math.floor(RA / 90) * 90)) / 15;
+    const sinDec = 0.39782 * Math.sin(L * rad), cosDec = Math.cos(Math.asin(sinDec));
+    const cosH = (Math.cos(90.833 * rad) - sinDec * Math.sin(CONFIG.LAT * rad)) / (cosDec * Math.cos(CONFIG.LAT * rad));
+    const H = Math.acos(cosH) / rad / 15;
+    const UT = ((H + RA - 0.06571 * t - 6.622 - lngHour) % 24 + 24) % 24;
+    const r = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+    r.setUTCMinutes(Math.round(UT * 60));
+    return r;
+  },
+  // מצב החנוכייה בזמן t: { lit: כמה נרות דולקים, tonight: כמה מדליקים היום (9 = זאת חנוכה), name }
+  chanukahAt(t) {
+    const e = Cal.events.find(x => x.key === 'chanukah' && x.n && x.start <= t && t < x.end);
+    if (!e) return null;
+    if (e.n >= 9) return { lit: 8, tonight: 9, name: e.name };
+    return { lit: t >= e.lightAt ? e.n : e.n - 1, tonight: e.n, name: e.name };
   },
 
   isHoly(t) { return Cal.holy.some(h => h.start <= t && t < h.end); },
@@ -1036,9 +1090,101 @@ function showMessageNow(id) {
   shownId = null;
   nextMessage();
 }
+/* =========================================================
+   כרטיס חנוכה – חנוכייה שנדלקת אוטומטית
+   ========================================================= */
+const CH_ORD = ['', 'ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שביעי', 'שמיני'];
+const CH_CNT = ['', 'נר אחד', '2 נרות', '3 נרות', '4 נרות', '5 נרות', '6 נרות', '7 נרות', '8 נרות'];
+const CH_BODY = 'מאחלים לדיירי הבניין\nחג מלא אור, שמחה ואחדות';
+let chSeq = 0;
+
+// האם להציג את הברכה הזו ככרטיס חנוכה
+function chanukahFor(m) {
+  if (!m || !m.auto || m.solemn) return null;
+  if (m.key !== 'chanukah' && m.key !== 'shabbat') return null;
+  if (!Cal.greet('chanukah', settings.greetings).on) return null;
+  return Cal.chanukahAt(new Date());
+}
+
+function menorahSVG(lit) {
+  const id = 'ch' + (++chSeq);
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 -110 760 870');
+  svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
+  const el = (tag, a, p) => { const e = document.createElementNS(NS, tag); for (const k in a) e.setAttribute(k, a[k]); (p || svg).appendChild(e); return e; };
+  const grad = (type, gid, attrs, stops) => { const g = el(type, Object.assign({ id: id + gid }, attrs), defs); stops.forEach(s => el('stop', { offset: s[0], 'stop-color': s[1], 'stop-opacity': s[2] == null ? 1 : s[2] }, g)); };
+  const defs = el('defs', {});
+  grad('linearGradient', 'g', { x1: 0, y1: 0, x2: 1, y2: 1 }, [[0, '#fff3c4'], [.45, '#e9b949'], [1, '#8c6119']]);
+  grad('linearGradient', 'v', { x1: 0, y1: 0, x2: 0, y2: 1 }, [[0, '#fff3c4'], [.5, '#e2ae3e'], [1, '#7a5214']]);
+  grad('radialGradient', 'f', { cx: '50%', cy: '70%', r: '60%' }, [[0, '#ffffff'], [.35, '#fff3a0'], [.75, '#ffb22e'], [1, '#ff7a00', 0]]);
+  grad('radialGradient', 'h', {}, [[0, '#ffd27a', .55], [1, '#ffd27a', 0]]);
+  grad('linearGradient', 'w', { x1: 0, y1: 0, x2: 1, y2: 0 }, [[0, '#d9d2bd'], [.5, '#fffaf0'], [1, '#cfc7b0']]);
+  grad('linearGradient', 'b', { x1: 0, y1: 0, x2: 1, y2: 0 }, [[0, '#1d2a80'], [.5, '#4257d6'], [1, '#1a2570']]);
+  const U = s => 'url(#' + id + s + ')';
+
+  const cx = 380, armY = 290, baseY = 600, gap = 78;
+  const xs = []; for (let i = 0; i < 9; i++) xs.push(cx + (i - 4) * gap);
+  for (let k = 1; k <= 4; k++) {
+    const w = k * gap, y2 = armY + 70 + k * 42;
+    el('path', { d: `M${cx - w} ${armY} Q${cx - w} ${y2} ${cx} ${y2} Q${cx + w} ${y2} ${cx + w} ${armY}`, fill: 'none', stroke: U('g'), 'stroke-width': 14, 'stroke-linecap': 'round' });
+  }
+  el('rect', { x: cx - 13, y: armY - 70, width: 26, height: baseY - armY + 70, fill: U('v'), rx: 6 });
+  [armY + 60, armY + 150, armY + 240].forEach(y => el('ellipse', { cx, cy: y, rx: 24, ry: 11, fill: U('g') }));
+  const sd = el('g', { transform: `translate(${cx},${armY + 120})` });
+  el('polygon', { points: '0,-46 40,23 -40,23', fill: 'none', stroke: U('g'), 'stroke-width': 7 }, sd);
+  el('polygon', { points: '0,46 40,-23 -40,-23', fill: 'none', stroke: U('g'), 'stroke-width': 7 }, sd);
+  el('path', { d: `M${cx - 40} ${baseY} Q${cx} ${baseY + 20} ${cx + 40} ${baseY} L${cx + 120} ${baseY + 80} L${cx - 120} ${baseY + 80}Z`, fill: U('g') });
+  el('ellipse', { cx, cy: baseY + 84, rx: 190, ry: 26, fill: U('v') });
+  el('ellipse', { cx, cy: baseY + 78, rx: 150, ry: 14, fill: '#fff3c4', opacity: .35 });
+
+  // הנר הראשון בצד ימין, כל ערב נוסף נר משמאלו. השמש (אמצע) דולק תמיד כשיש נרות
+  const on = {}; if (lit > 0) on[4] = true;
+  for (let j = 0; j < lit; j++) { const p = 8 - j; on[p <= 4 ? p - 1 : p] = true; }
+  for (let i = 0; i < 9; i++) {
+    const x = xs[i], y = i === 4 ? armY - 70 : armY;
+    el('path', { d: `M${x - 28} ${y - 30} L${x + 28} ${y - 30} L${x + 18} ${y + 4} L${x - 18} ${y + 4}Z`, fill: U('g'), stroke: '#8c6119', 'stroke-width': 1.5 });
+    el('ellipse', { cx: x, cy: y - 30, rx: 28, ry: 7, fill: '#fff3c4' });
+    if (!on[i]) continue;
+    const ch = i === 4 ? 120 : 105, top = y - 30 - ch;
+    el('rect', { x: x - 14, y: top, width: 28, height: ch, rx: 5, fill: (i === 4 || i % 2 === 0) ? U('w') : U('b') });
+    el('line', { x1: x, y1: top, x2: x, y2: top - 10, stroke: '#2a2016', 'stroke-width': 3 });
+    el('circle', { cx: x, cy: top - 40, r: 70, fill: U('h'), class: 'ch-glow', style: `animation-delay:${-i * 0.37}s` });
+    el('path', { d: `M${x} ${top - 78} C${x + 20} ${top - 40} ${x + 18} ${top - 8} ${x} ${top - 6} C${x - 18} ${top - 8} ${x - 20} ${top - 40} ${x} ${top - 78}Z`,
+      fill: U('f'), class: 'ch-flame', style: `animation-delay:${-i * 0.29}s;animation-duration:${1.3 + ((i * 7) % 5) / 10}s` });
+  }
+  return svg;
+}
+
+function chanukahCard(m, st) {
+  const el = document.createElement('div');
+  el.className = 'msg chanukah' + (CONFIG.CHANUKAH_FLICKER ? '' : ' still');
+  const cg = Cal.greet('chanukah', settings.greetings);
+  // שורת הברכה: מה שנכתב בדף הניהול, ואם לא שונה – ברכה קבועה (בלי לחזור על מספר הנרות)
+  const custom = cg.body !== GREET.chanukah.body ? Cal.fill(cg.body, settings.buildingName || CONFIG.BUILDING_NAME, st.name) : '';
+  el.innerHTML = '<div class="ch-text"><div class="ch-ord"></div><div class="ch-title"></div><div class="ch-rule"></div>' +
+    '<div class="ch-plaque"></div><div class="ch-body"></div></div><div class="ch-art"></div>';
+  const last = st.tonight >= 9;
+  el.querySelector('.ch-ord').textContent = '✡ נר ' + CH_ORD[last ? 8 : st.tonight];
+  const t = el.querySelector('.ch-title');
+  t.textContent = m.title || cg.title;
+  if (t.textContent.length > 14) t.classList.add('long');
+  el.querySelector('.ch-plaque').textContent = last ? 'זאת חנוכה · 8 נרות' : 'היום מדליקים ' + CH_CNT[st.tonight];
+  el.querySelector('.ch-body').textContent = custom || CH_BODY;
+  el.querySelector('.ch-art').appendChild(menorahSVG(st.lit));
+  return el;
+}
+
 function renderMsg(m) {
   const stage = $('#stage');
   stage.querySelectorAll('.msg').forEach(o => { o.classList.add('out'); setTimeout(() => o.remove(), 700); });
+  const chSt = chanukahFor(m);
+  if (chSt) {
+    stage.appendChild(chanukahCard(m, chSt));
+    shownId = m.id;
+    lastRenderAt = Date.now();
+    return;
+  }
   const el = document.createElement('div');
   const prio = PR[m.priority] ? m.priority : 'normal';
   const long = ((m.body || '').length > 120) || ((m.title || '').length > 35);
